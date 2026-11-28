@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#bac9d0">
+  <meta name="description" content="A playable graphic atlas of a shared ocean, shaped by its ecology and your interventions.">
+  <title>KLVN</title>
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas class="atmos" id="atmos" aria-hidden="true"></canvas>
+  <div class="atmos-type" aria-hidden="true">
+    <span class="prism"></span>
+    <span class="frag frag-dial"><i>6</i><i>5</i><i>4</i><i>3</i><i>2</i><i>1</i></span>
+    <span class="frag frag-checker"></span>
+  </div>
+  <div class="sheet">
+    <header class="masthead">
+      <div class="system-id">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+      <div class="masthead-right">
+        <span class="connection"><i></i> UPLINK ACTIVE</span>
+        <button class="outline utility" type="button" id="records-open" title="Records"><span aria-hidden="true">▤</span> Records <b id="records-count">0</b></button><button class="outline utility" type="button" id="help-open"><span aria-hidden="true">⊕</span> Field guide</button>
+      </div>
+    </header>
+    <main>
+
+      <div class="instrument">
+        <section class="observation panel" aria-labelledby="view-title">
+          <header class="panel-header">
+            <div class="panel-title"><span class="crosshair" aria-hidden="true">⊕</span><h2 id="view-title">Observation plate</h2></div>
+            <div class="header-right"><span class="live-view"><i></i> LIVE FEED</span><button type="button" class="mini" id="map-toggle" aria-controls="map" aria-expanded="true" title="Toggle sector map (M)"><span class="map-icon" aria-hidden="true"></span><span>Map</span><kbd>M</kbd></button></div>
+          </header>
+          <div class="viewport" id="viewport">
+            <div id="ocean" tabindex="0" aria-label="Ocean observation plate. Drag to rotate the field, scroll to zoom."></div>
+            <span class="view-corner tl" aria-hidden="true"></span><span class="view-corner tr" aria-hidden="true"></span><span class="view-corner bl" aria-hidden="true"></span><span class="view-corner br" aria-hidden="true"></span>
+            <div class="scene-caption">
+              <span class="eyebrow" id="scene-code">Z01</span>
+              <strong id="scene-zone">Shelf Array</strong>
+              <span id="scene-base">Hover a basin · M · C · H</span>
+            </div>
+
+            <section class="map-panel" id="map" aria-label="Sector map">
+              <div class="map-heading"><span>SECTOR MAP</span><span class="map-target" id="map-target">Z01</span></div>
+              <div class="map-register" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              <div class="map-grid" id="map-grid"></div>
+            </section>
+
+            <div class="avatar-shell" id="avatar-shell" data-mode="idle">
+              <div class="avatar-frame" aria-hidden="true"><canvas id="avatar" width="96" height="82"></canvas></div>
+              <img class="player-photo" id="player-photo" alt="" hidden><div class="avatar-copy"><span class="avatar-id">KLVN</span><span id="avatar-state">Listening</span></div>
+            </div>
+            <aside class="env-chip" id="env-chip" role="status" aria-label="Sector environment"></aside>
+            <div class="scope-readout" aria-hidden="true"><span id="heading">000°</span><span>SCAN ANGLE</span></div>
+            <div class="turn-flash" id="turn-flash" aria-hidden="true"></div>
+          </div>
+          <div class="view-controls">
+            <div class="navigator"><button type="button" class="navi" id="previous-zone" title="Previous sector (A)" aria-label="Previous sector"><kbd>A</kbd></button><span id="nav-zone">Sector 01 / 10</span><button type="button" class="navi" id="next-zone" title="Next sector (D)" aria-label="Next sector"><kbd>D</kbd></button></div>
+            <button type="button" class="mini info-toggle" id="info-toggle" aria-label="Observation notes (Tab)" aria-expanded="false" aria-controls="observation-info">Observation notes <kbd>Tab</kbd></button>
+          </div>
+          <div id="observation-info" class="observation-info" hidden>
+            <div><h3>In view</h3><p id="species-tags"></p></div>
+            <div><h3>Plate controls</h3><p>Hover a basin (M · C · H) for its faction index, click to pin · Drag to rotate · Scroll or pinch to zoom · A / D changes sector · M toggles the map · Tab opens these notes.</p></div>
+          </div>
+        </section>
+
+        <aside class="operations" aria-label="Operations console">
+          <section class="brand" aria-label="KLVN">
+            <h1 id="site-title" data-text="KLVN">KL<span>VN</span></h1>
+            <div class="cycle-stamp" aria-label="System cycle">
+              <svg class="season" viewBox="0 0 44 44" aria-hidden="true">
+              <circle cx="22" cy="22" r="19" class="season-track"/>
+              <path class="q q0" d="M22 3 A19 19 0 0 1 41 22"/><path class="q q1" d="M41 22 A19 19 0 0 1 22 41"/>
+              <path class="q q2" d="M22 41 A19 19 0 0 1 3 22"/><path class="q q3" d="M3 22 A19 19 0 0 1 22 3"/>
+              <g id="season-hand"><line x1="22" y1="22" x2="22" y2="6"/><rect x="20" y="3" width="4" height="4"/></g>
+              <circle cx="22" cy="22" r="2.2"/>
+            </svg>
+              <span>CYCLE <strong id="cycle">01</strong></span><span id="days">DAYS 01–07</span><span class="season-label" id="season-label">SPRING 18°</span>
+            </div>
+          </section>
+          <section class="trust panel" aria-labelledby="trust-title">
+            <header class="panel-header"><div class="panel-title"><span class="crosshair" aria-hidden="true">⌁</span><h2 id="trust-title">Faction trust</h2></div><span class="panel-unit">0–10</span></header>
+            <div class="nexus" id="nexus"></div>
+            <div class="trust-list">
+              <div class="trust-row" data-faction="H"><div class="trust-gauge"><svg class="trust-svg" viewBox="0 0 100 100" aria-hidden="true"></svg><strong id="trust-H">6</strong><span class="faction-dot">H</span></div><span class="trust-name">Human systems</span></div>
+              <div class="trust-row" data-faction="M"><div class="trust-gauge"><svg class="trust-svg" viewBox="0 0 100 100" aria-hidden="true"></svg><strong id="trust-M">6</strong><span class="faction-dot">M</span></div><span class="trust-name">Mobile life</span></div>
+              <div class="trust-row" data-faction="C"><div class="trust-gauge"><svg class="trust-svg" viewBox="0 0 100 100" aria-hidden="true"></svg><strong id="trust-C">6</strong><span class="faction-dot">C</span></div><span class="trust-name">Ecological</span></div>
+            </div>
+          </section>
+
+        </aside>
+      </div>
+
+
+      <section class="actions panel" aria-labelledby="actions-title">
+        <header class="panel-header">
+          <div class="panel-title"><span class="crosshair" aria-hidden="true">⌘</span><h2 id="actions-title">Interventions</h2></div>
+          <div class="header-right"><span class="action-target">TARGET <b id="action-target">Z01 · Shelf Array</b></span><span class="provisional">Provisional until next turn</span></div>
+        </header>
+        <div class="console">
+          <div class="budget">
+            <div class="ap-tank" id="ap-tank" title="Action points this cycle">
+              <i class="ap-ghost" aria-hidden="true"></i>
+              <i class="ap-water" aria-hidden="true"><canvas class="ap-film"></canvas></i>
+              <i class="ap-scale" aria-hidden="true"></i>
+              <div class="ap-core"><strong id="ap">100</strong><span>AP</span></div>
+            </div>
+            <div class="budget-side">
+              <span class="ap-legend" aria-hidden="true"><i class="on"></i><i class="spent"></i></span>
+              <button type="button" class="undo" id="undo" disabled aria-label="Undo last intervention" title="Undo (Ctrl + Z)"><span aria-hidden="true">↶</span><span class="undo-count" id="undo-count">0</span></button>
+            </div>
+          </div>
+          <div class="action-list">
+            <div class="compute-row tile">
+              <span class="tile-head"><span class="glyph" aria-hidden="true">⊞</span><span class="tile-name">Compute</span><small>15 AP</small></span>
+              <div class="stepper"><button type="button" id="compute-minus" title="Decrease compute by 10 (15 AP)" aria-label="Decrease compute by 10">−</button><span class="compute-dial"><svg id="compute-ring" viewBox="0 0 100 100" aria-hidden="true"></svg><strong id="compute-value">60</strong></span><button type="button" id="compute-plus" title="Increase compute by 10 (15 AP)" aria-label="Increase compute by 10">+</button></div>
+            </div>
+            <button type="button" class="command tile" id="clean"><span class="tile-head"><span class="glyph" aria-hidden="true">✳</span><small>25 AP</small></span><span class="tile-name">Clean casing</span><span class="tile-sub">strip attached growth</span></button>
+            <button type="button" class="command tile" id="replace"><span class="tile-head"><span class="glyph" aria-hidden="true">◇</span><small>45 AP</small></span><span class="tile-name">Replace shell</span><span class="tile-sub">deep reset of fouling</span></button>
+            <button type="button" class="command tile" id="redirect"><span class="tile-head"><span class="glyph" aria-hidden="true">⇄</span><small>25 AP</small></span><span class="tile-name">Divert vessel</span><span class="tile-sub">move fishing pressure</span></button>
+            <button type="button" class="command tile" id="suggest"><span class="tile-head"><span class="glyph" aria-hidden="true">⌁</span><small id="suggest-price">0 AP</small></span><span class="tile-name">Advise for H</span><span class="tile-sub">ask fleet to fish less</span></button>
+          </div>
+          <div class="forecast" aria-live="polite">
+            <div class="forecast-head"><span class="eyebrow">RIPPLE FORECAST</span><span class="forecast-cols"><i>T</i><i>T + 1</i><i>T + 2</i></span></div>
+            <ol class="forecast-list" id="forecast-list"></ol>
+          </div>
+          <div class="cycle-control">
+            <button type="button" id="settle" aria-label="Next turn" title="Next turn"><svg class="settle-arrow" viewBox="-12 0 172 40" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="M0 10 H108 V0 L158 20 L108 40 V30 H0 Z"/><path class="settle-ghost" d="M0 10 H108 V0 L158 20 L108 40 V30 H0 Z"/></svg><span class="settle-days">+ 7D</span><span class="settle-boot" aria-hidden="true"><small>NEXT ITERATION</small><b id="settle-next">KLVN-02</b><i>↻</i></span></button>
+            <p class="status-line" role="status" id="notice">KLVN standing by.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="readouts panel" aria-labelledby="readouts-title">
+        <header class="panel-header"><div class="panel-title"><span class="crosshair" aria-hidden="true">⊡</span><h2 id="readouts-title">Telemetry</h2></div><button type="button" class="mini" id="report-open">Settlement log</button></header>
+        <div class="metric-grid">
+          <div class="metric"><span>WATER TEMP.</span><div><strong id="temperature">18.0</strong><small>°C</small></div></div>
+          <div class="metric"><span>DISSOLVED OXYGEN</span><div><strong id="oxygen">75</strong><small>/ 100</small></div></div>
+          <div class="metric"><span>DEVICE FOULING</span><div><strong id="fouling">19</strong><small>/ 100</small></div></div>
+          <div class="metric"><span><b class="fx" style="--f: var(--m)">M</b> NET SHADOW</span><div><strong id="pressure">6</strong><small>INDEX</small></div></div>
+          <div class="metric"><span><b class="fx" style="--f: var(--h)">H</b> OFFERING</span><div><strong id="service">60</strong><small id="service-target">/ 55 ASKED</small></div></div>
+          <div class="metric"><span><b class="fx" style="--f: var(--h)">H</b> YIELD NEEDED</span><div><strong id="food">1.65</strong><small id="food-target">/ 1.30 ASKED</small></div></div>
+        </div>
+      </section>
+    </main>
+    <footer class="is-bare"><a id="source-link" href="seabalan-source.zip" download hidden>Source code</a></footer>
+  </div>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+    <linearGradient id="chrome-stroke" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f5fa"/><stop offset=".18" stop-color="#8b91a6"/><stop offset=".34" stop-color="#e6e9f3"/><stop offset=".46" stop-color="#c9d2ff"/><stop offset=".56" stop-color="#b3ece4"/><stop offset=".66" stop-color="#f3d3f0"/><stop offset=".8" stop-color="#7d8399"/><stop offset="1" stop-color="#e9ebf3"/></linearGradient>
+  </defs></svg>
+
+  <dialog id="modal" aria-labelledby="modal-title">
+    <div class="panel-header"><div class="panel-title"><span class="crosshair" aria-hidden="true">⊕</span><h2 id="modal-title">Field guide</h2></div><button class="mini modal-close" type="button" id="modal-close" aria-label="Close dialog">×</button></div>
+    <div class="modal-content" id="modal-content"></div>
+  </dialog>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
