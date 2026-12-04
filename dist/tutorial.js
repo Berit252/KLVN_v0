@@ -2,6 +2,8 @@
 // A spotlight frames one part of the page; a small card carries KLVN's own monologue.
 // "Learned ✓" moves on. Nobody teaches anybody — the AI is just talking to itself.
 
+import { createMachineSpeech } from './sound.js';
+
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function runTutorial({ name, photo, steps, onDone }) {
@@ -35,6 +37,7 @@ export function runTutorial({ name, photo, steps, onDone }) {
   const dots = [...root.querySelectorAll('.tutor-steps i')];
   let index = -1;
   let typing = 0;
+  let speech;
   let target = null;
   let frame = 0;
   // follow the target every frame: smooth scrolling and layout shifts never leave the frame behind
@@ -105,14 +108,19 @@ export function runTutorial({ name, photo, steps, onDone }) {
 
   function type(line) {
     clearInterval(typing);
+    speech?.stop();
+    text.classList.remove('is-typing');
     if (reduceMotion()) { text.textContent = line; return; }
+    speech = createMachineSpeech();
     let n = 0;
     text.textContent = '';
     text.classList.add('is-typing');
     typing = setInterval(() => {
+      const characters = line.slice(n, n + 2);
       n += 2;
       text.textContent = line.slice(0, n);
-      if (n >= line.length) { clearInterval(typing); text.classList.remove('is-typing'); }
+      speech.tick(characters);
+      if (n >= line.length) { clearInterval(typing); speech.stop(); text.classList.remove('is-typing'); }
     }, 22);
   }
 
@@ -137,6 +145,7 @@ export function runTutorial({ name, photo, steps, onDone }) {
 
   function finish() {
     clearInterval(typing);
+    speech?.stop();
     cancelAnimationFrame(frame);
     document.removeEventListener('keydown', keys, true);
     root.classList.add('is-out');

@@ -466,7 +466,7 @@ const FACTION_STYLE = {
   H: { tint: '#2f43ff', name: 'HUMAN SYSTEMS' },
 };
 
-function paintBasin(ctx, texture, index, angle, seconds, highlight) {
+function paintBasin(ctx, texture, index, angle, seconds, highlight, state) {
   const { x, y, r } = reservoirs[index];
   const frames = [
     { outer: '#242631', between: '#93ace0', stroke: 1.2, margin: 3 },
@@ -497,6 +497,14 @@ function paintBasin(ctx, texture, index, angle, seconds, highlight) {
   if (index === 3) arc(ctx, x, y, r + 4, Math.PI * -.42, Math.PI * .95, '#bcb6e2', 1.0);
   const faction = BASIN_FACTIONS[index];
   if (!faction) return;
+  const value=state?.trust?.[faction]??6;
+  const stress=faction==='C' ? state?.zone?.cleaningStress??0 : 0;
+  const danger=Math.max((10-value)/10,stress);
+  ctx.save();
+  circle(ctx,x,y,r,`rgba(159,54,76,${danger*0.28})`,null,0);
+  circle(ctx,x,y,r+3,null,value<=2?'#bd405b':value<=4?'#d59a54':'#78baa7',2.5);
+  if(faction==='M' && state?.zone?.protected) circle(ctx,x,y,r+8,null,`rgba(67,187,162,${0.55+0.2*Math.sin(seconds*2)})`,3);
+  ctx.restore();
   const { tint, name } = FACTION_STYLE[faction];
   const on = highlight === faction;
   if (on) {
@@ -960,6 +968,26 @@ export function createOcean(container, { onLook, onSpecies, onFaction, onFrame }
     const random = seeded(311 + i * 17);
     return { x: random(), y: random(), z: random(), s: random() };
   });
+  // Separate oxygen bubbles from decorative specks. Low-discrepancy positions
+  // spread even a small subset across the viewport rather than in one cluster.
+  const oxygenBubbles = Array.from({ length: 24 }, (_, i) => {
+    const random = seeded(817 + i * 31);
+    const heading = random() * tau;
+    const speed = 2 + random() * 3;
+    return {
+      x: (.13 + i * .61803398875) % 1,
+      y: (.29 + i * .41421356237) % 1,
+      vx: Math.cos(heading) * speed,
+      vy: Math.sin(heading) * speed,
+      radius: 6 + random() * 16,
+      phase: random() * tau,
+    };
+  });
+  // Reflect at the viewport edges so bubbles wander without jumping or clipping.
+  const reflect = (position, span) => {
+    const wrapped = ((position % (span * 2)) + span * 2) % (span * 2);
+    return span - Math.abs(wrapped - span);
+  };
 
   const state = { zoneIndex: 0, baseIndex: 0, zone: null, turn: 1 };
   const view = { ...homeView[0] };
@@ -1087,7 +1115,7 @@ export function createOcean(container, { onLook, onSpecies, onFaction, onFrame }
     ctx.rotate(tilt);
     ctx.translate(-boardWidth / 2, -boardHeight / 2);
     ctx.drawImage(look.chassis, 0, 0);
-    [3, 0, 1, 2].forEach(index => paintBasin(ctx, textures[index], index, view.angle, seconds, highlight ?? hovered));
+    [3, 0, 1, 2].forEach(index => paintBasin(ctx, textures[index], index, view.angle, seconds, highlight ?? hovered, state));
     paintOrganisms(ctx, state.zone, state.zoneIndex, seconds, view);
     paintCircuit(ctx, state.zoneIndex, state.baseIndex, view, shownFleet[state.zoneIndex], seconds, state.zone, { ...state, theme: look.theme });
     paintPulse(ctx, pulse, now, preference.matches);
@@ -1106,17 +1134,25 @@ export function createOcean(container, { onLook, onSpecies, onFaction, onFrame }
     }
     ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
     for (const flake of snow) {
+      if (flake.z > .86) continue;
       const x = ((flake.x + seconds * (.004 + flake.z * .01)) % 1) * width;
       const y = ((flake.y + seconds * (.008 + flake.z * .018)) % 1) * height;
-      if (flake.z > .86) {
-        ctx.fillStyle = `rgba(${look.theme.bloom.join(',')},.07)`;
-        ctx.beginPath();
-        ctx.arc(x, y, 6 + flake.s * 16, 0, tau);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = `rgba(${look.theme.bloom.map((c) => c * .6 | 0).join(',')},${.18 + flake.z * .35})`;
-        ctx.fillRect(x, y, .8 + flake.z * 1.6, .8 + flake.z * 1.6);
-      }
+      ctx.fillStyle = `rgba(${look.theme.bloom.map((c) => c * .6 | 0).join(',')},${.18 + flake.z * .35})`;
+      ctx.fillRect(x, y, .8 + flake.z * 1.6, .8 + flake.z * 1.6);
+    }
+    // Exaggerate small changes around the usual oxygen baseline (75).
+    // This visual scale saturates at 70/80, keeping the field within 6–24 bubbles.
+    const oxygenLevel = clamp(((state.zone?.oxygen ?? 75) - 70) / 10, 0, 1);
+    const bubbleCount = Math.round(6 + oxygenLevel * (oxygenBubbles.length - 6));
+    for (const bubble of oxygenBubbles.slice(0, bubbleCount)) {
+      const r = Math.min(bubble.radius, width / 4, height / 4);
+      const spanX = Math.max(1, width - r * 2);
+      const spanY = Math.max(1, height - r * 2);
+      const x = r + reflect(bubble.x * spanX + seconds * bubble.vx
+        + Math.sin(seconds * .13 + bubble.phase) * 12, spanX);
+      const y = r + reflect(bubble.y * spanY + seconds * bubble.vy
+        + Math.cos(seconds * .11 + bubble.phase) * 12, spanY);
+      circle(ctx, x, y, r, 'rgba(48, 100, 178, .14)', 'rgba(48, 90, 160, .18)', .7);
     }
     dirty = false;
   }

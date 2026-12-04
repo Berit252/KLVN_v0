@@ -1,3 +1,4 @@
+import { SHELL_MATERIALS } from './materials.js';
 import { prepareFish, finishFish, FISH_SPECIES } from './fish.js';
 
 const residentSpecies = [
@@ -70,7 +71,8 @@ function prepareResidents(zone, streak, reserve, request) {
     reserve('seaUrchins', 'environmentDeaths', 2);
   }
 
-  request('zooplankton', 'phytoplankton', 0.20 * zone.zooplankton);
+  // Feeding plus food-funded recruitment from dormant eggs at low abundance.
+  request('zooplankton', 'phytoplankton', 0.2 * zone.zooplankton + (zone.oxygen >= 45 ? 4 * Math.max(0, 1 - zone.zooplankton / 45) : 0));
   request('decomposers', 'organicMatter', 0.20 * zone.decomposers);
   request('biofilm', 'organicMatter', 0.06 * zone.biofilm);
   request('sponges', 'phytoplankton', 0.04 * zone.sponges);
@@ -82,7 +84,7 @@ function prepareResidents(zone, streak, reserve, request) {
   request('jellyEphyrae', 'zooplankton', 0.07 * zone.jellyEphyrae);
   request('jellyAdults', 'zooplankton', 0.10 * zone.jellyAdults);
   request('turtleVisits', 'jellyAdults', 0.04 * zone.turtleVisits);
-  request('birdVisits', 'forageFish', 0.01 * zone.birdVisits);
+  request('birdVisits', 'forageFish', 0.008 * zone.birdVisits);
 }
 
 function releaseEphyrae(zone, foodRatio) {
@@ -123,7 +125,7 @@ function finishResidents(zone, streak, die, ratios, intake) {
   if (zone.sunlight >= 4 && inTemperateWater && zone.oxygen >= 40) {
     growth.phytoplankton = 12;
   }
-  growth.zooplankton = Math.min(6, 0.45 * intake('zooplankton', 'phytoplankton'));
+  growth.zooplankton = Math.min(6, 0.70 * intake('zooplankton', 'phytoplankton'));
   growth.decomposers = Math.min(4, 0.50 * intake('decomposers', 'organicMatter'));
   if (zone.biofilm > 0 && space && zone.substrate >= 50 && zone.organicMatter >= 15 &&
       zone.oxygen >= 40 && ratios.biofilm >= 0.8) {
@@ -148,6 +150,12 @@ function finishResidents(zone, streak, die, ratios, intake) {
   if (zone.jellyPolyps > 0 && space && zone.substrate >= 40 && inTemperateWater &&
       ratios.jellyPolyps >= 0.8) {
     growth.jellyPolyps = 2;
+  }
+
+  // Material affects new attached growth only, after habitat/food gates.
+  const attachmentRate = SHELL_MATERIALS[zone.shellMaterial]?.growthMultiplier ?? 1;
+  for (const species of ['biofilm', 'sponges', 'mussels', 'jellyPolyps']) {
+    if (growth[species]) growth[species] *= attachmentRate;
   }
 
   if (streak('zooplanktonStarvation', zone.zooplankton > 0 && ratios.zooplankton < 0.5) >= 2) {
@@ -176,8 +184,8 @@ function updateVisits(zone, snapshot, streak) {
   if (streak('turtleLowPrey', snapshot.jellyAdults < 15) >= 2) turtleChange -= VISITOR_LOW_PREY_LOSS;
 
   let birdChange = 0;
-  if (snapshot.fish.forageFish >= 4.5 && snapshot.shipTraffic <= 20) birdChange += 3;
-  if (streak('birdLowPrey', snapshot.fish.forageFish < BIRD_LOW_PREY_ABUNDANCE) >= 2) birdChange -= VISITOR_LOW_PREY_LOSS;
+  if (snapshot.fish.forageFish >= 4.5 && snapshot.shipTraffic <= 20) birdChange += 2.5;
+  if (streak('birdLowPrey', snapshot.fish.forageFish < BIRD_LOW_PREY_ABUNDANCE) >= 1) birdChange -= VISITOR_LOW_PREY_LOSS;
   if (disturbed) birdChange -= BIRD_DISTURBANCE_LOSS;
   zone.turtleVisits = clamp(snapshot.turtleVisits + turtleChange);
   zone.birdVisits = clamp(snapshot.birdVisits + birdChange);
@@ -232,9 +240,15 @@ export function settleEcology(zone, context) {
   const totalDemand = {};
   const totalIntake = {};
   for (const [resource, consumers] of Object.entries(demands)) {
-    const ratio = Math.min(1, remaining(resource) / sum(consumers.map(({ desired }) => desired)));
-    for (const { consumer, desired } of consumers) {
-      const intake = Math.min(remaining(resource), desired * ratio);
+    const encounter = resource === 'zooplankton' ? Math.min(1, snapshot.zooplankton / 25) : 1;
+    // Only natural predators get the low-density catch penalty; fishing is unchanged.
+    const accessible = consumers.map(({ consumer, desired }) => desired * (
+      resource === 'forageFish' && ['birdVisits', 'midSizeFish', 'largeSizeFish'].includes(consumer)
+        ? Math.min(1, snapshot.fish.forageFish / 3.5) : 1));
+    const accessibleTotal = sum(accessible);
+    const ratio = accessibleTotal > 0 ? Math.min(encounter, remaining(resource) / accessibleTotal) : 0;
+    for (const [index, { consumer, desired }] of consumers.entries()) {
+      const intake = Math.min(remaining(resource), accessible[index] * ratio);
       const ledger = actual[consumer] ??= {};
       ledger[resource] = (ledger[resource] ?? 0) + intake;
       totalDemand[consumer] = (totalDemand[consumer] ?? 0) + desired;

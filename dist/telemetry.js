@@ -41,7 +41,7 @@ export const GAUGES = {
   fouling: { min: 0, max: 60, value: (z) => z.foulingLoad, ticks: () => [25], state: (v) => (v > 25 ? 'bad' : v > 20 ? 'warn' : 'ok') },
   pressure: { min: 0, max: 30, value: (z) => z.fishingPressure, ticks: () => [12], state: (v) => (v > 16 ? 'warn' : 'ok') },
   service: { min: 0, max: 100, value: (z, m) => m.serviceIndex, ticks: (m) => [m.serviceDemand], state: (v, m) => (v < m.serviceDemand ? 'bad' : 'ok') },
-  food: { min: 0, max: (m) => m.foodDemand * 2, value: (z, m) => m.foodSupply, ticks: (m) => [m.foodDemand * 0.8, m.foodDemand], state: (v, m) => (v < m.foodDemand * 0.8 ? 'bad' : v < m.foodDemand ? 'warn' : 'ok') },
+  food: { min: 0, max: (m) => m.foodDemand * 2, value: (z, m) => m.foodSupply, ticks: (m) => [m.foodDemand * 0.8, m.foodDemand], state: (v, m) => (m.foodWaived ? 'ok' : v < m.foodDemand * 0.8 ? 'bad' : v < m.foodDemand ? 'warn' : 'ok') },
 };
 
 export function createTelemetry(root) {

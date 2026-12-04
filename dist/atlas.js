@@ -1,4 +1,5 @@
 import { iconFor, createHologram, PALETTES } from './holo.js';
+import { playClick } from './sound.js';
 
 const INITIAL_FISH = { forageFish: 70, reefFish: 45, midSizeFish: 25, largeSizeFish: 10 };
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -43,7 +44,7 @@ const ITEMS = {
   H: [
     { key: 'H-NODE', code: 'H-NODE', name: 'Compute node', klass: 'THERMAL ARRAY · LATTICE', feeds: 'Setpoint → service index', by: 'Fouling lowers efficiency η', rule: '+0.04 °C target per unit above 60', get: (z) => ({ value: z.computePower, text: fx(z.computePower, 0), sub: `EFF ${fx(z.effectiveCompute, 1)}`, ratio: z.computePower / 100 }) },
     { key: 'H-COOL', code: 'H-COOL', name: 'Cooling unit', klass: 'HEAT SINK · DERATE GATE', feeds: 'Sector water temperature', by: 'Fouling > 25 or jelly bloom', rule: '≥ 22.5 °C → −10 compute next cycle', get: (z) => ({ value: z.temperature, text: `${fx(z.temperature, 1)}°`, sub: z.thermalPending ? 'DERATE QUEUED' : `η ${fx(z.eta, 2)}`, ratio: clamp((z.temperature - 10) / 20) }) },
-    { key: 'H-LINK', code: 'H-LINK', name: 'Network link', klass: 'SERVICE CARRIER · HELIX', feeds: 'Sum of effective compute', by: 'Demand curve, 12-cycle wave', rule: 'Below demand two cycles → H −1', get: (z, s, m) => ({ value: m.serviceIndex, text: fx(m.serviceIndex, 1), sub: `REQ ${fx(m.serviceDemand, 1)}`, ratio: m.serviceIndex / 100 }) },
+    { key: 'H-LINK', code: 'H-LINK', name: 'Network link', klass: 'SERVICE CARRIER · HELIX', feeds: 'Sum of effective compute', by: 'Demand curve, 12-cycle wave', rule: 'Below demand three cycles → H −1', get: (z, s, m) => ({ value: m.serviceIndex, text: fx(m.serviceIndex, 1), sub: `REQ ${fx(m.serviceDemand, 1)}`, ratio: m.serviceIndex / 100 }) },
     { key: 'H-TRAWLER', code: 'H-TRAWLER', name: 'Trawlers', klass: 'NET HULL · PRESSURE ×4', feeds: 'Catch from all fish pools', by: 'Diversion · advisory', rule: '4 fishing pressure per hull', get: (z) => ({ value: z.fleet.trawler, text: String(z.fleet.trawler), sub: `PRESSURE +${z.fleet.trawler * 4}`, ratio: z.fleet.trawler / 3 }) },
     { key: 'H-SHIP', code: 'H-SHIP', name: 'Fishing vessels', klass: 'SMALL HULL · PRESSURE ×1', feeds: 'Catch from all fish pools', by: 'Diversion · advisory', rule: '1 fishing pressure per hull', get: (z) => ({ value: z.fleet.small, text: String(z.fleet.small), sub: `PRESSURE +${z.fleet.small}`, ratio: z.fleet.small / 5 }) },
     { key: 'H-SERVICE', code: 'H-SERVICE', name: 'Service vessels', klass: 'CARGO HULL · NO CATCH', feeds: 'Traffic & noise only', by: 'Diversion', rule: 'Traffic ≥ 25 disturbs visitors', get: (z) => ({ value: z.fleet.cargo, text: String(z.fleet.cargo), sub: `NOISE ${fx(z.noise, 1)}`, ratio: z.fleet.cargo / 6 }) },
@@ -332,7 +333,10 @@ export function createAtlas({ host, rowsRoot, getState, getZone, getReports, sec
   });
   nexus.svg.addEventListener('click', (event) => {
     const f = pick(event);
-    if (f) togglePin(f, nexus.nodes[f].body);
+    if (f) {
+      playClick('select', { M: -.45, C: 0, H: .45 }[f]);
+      togglePin(f, nexus.nodes[f].body);
+    }
   });
   for (const [f, node] of Object.entries(nexus.nodes)) {
     node.g.addEventListener('focus', () => open(f, node.body));
@@ -349,6 +353,7 @@ export function createAtlas({ host, rowsRoot, getState, getZone, getReports, sec
   pop.addEventListener('pointerenter', () => clearTimeout(hideTimer));
   pop.addEventListener('pointerleave', scheduleHide);
   pop.addEventListener('click', (event) => {
+    if (!event.target.closest('button, [role="button"], a[href]')) playClick('select');
     if (event.target.closest('.atlas-close')) {
       hide(true);
       return;

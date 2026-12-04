@@ -44,7 +44,10 @@ export function prepareFish(zone, { largeNaturalDeath = 0 }, streak, reserve, re
 export function finishFish(zone, _context, streak, die, ratios, remaining, reset) {
   const { fish, oxygen, zooplankton, seagrass, substrate } = zone;
   const goodOxygen = oxygen >= 55;
-  const forageBreeds = fish.forageFish > 0 && goodOxygen && zooplankton >= 20 && ratios.forageFish >= 0.8;
+  // Gradual recovery: no hard food-ratio cutoff at 80%.
+  const forageEfficiency = Math.max(0, Math.min(1, (zooplankton - 10) / 15))
+    * Math.max(0, Math.min(1, ratios.forageFish ?? 0));
+  const forageBreeds = fish.forageFish > 0 && goodOxygen && forageEfficiency > 0;
   const reefBreeds = fish.reefFish > 0 && goodOxygen && (seagrass >= 35 || substrate >= 50) && ratios.reefFish >= 0.8;
   const midBreeds = fish.midSizeFish > 0 && goodOxygen && fish.forageFish >= 1.0 && ratios.midSizeFish >= 0.8;
 
@@ -60,7 +63,7 @@ export function finishFish(zone, _context, streak, die, ratios, remaining, reset
 
   const growth = {};
   for (const [species, ready, neededTurns, rate] of [
-    ['forageFish', forageBreeds, 2, 0.22],
+    ['forageFish', forageBreeds, 2, 0.22 * forageEfficiency],
     ['reefFish', reefBreeds, 2, 0.08],
     ['midSizeFish', midBreeds, 2, 0.12],
   ]) {

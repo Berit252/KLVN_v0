@@ -1,4 +1,8 @@
-import { createGame, getMetrics, applyAction, endTurn, ACTION_COSTS, SHELL_MATERIALS, TURN_DAYS, DIVERT_MISS_COST } from './engine.js';
+import { installClickSounds, playClick, playFeedback } from './sound.js';
+import { signalArt } from './signal-art.js';
+import { showInfluenceFeedback } from './influence-feedback.js';
+import { createGame, getMetrics, applyAction, endTurn, ACTION_COSTS, TURN_DAYS, DIVERT_MISS_COST, isRestricted, SELECTABLE_SHELLS, canLure } from './engine.js';
+import { shellChoices, shellDetails } from './shell.js';
 import { createOcean, OCEAN_SECTORS, OBSERVATION_BASES } from './ocean.js';
 import { createAvatar } from './avatar.js';
 import { createAtlas } from './atlas.js';
@@ -15,6 +19,7 @@ import { runTutorial } from './tutorial.js';
 import { playDivert } from './divert.js';
 import { themeFor } from './sectors.js';
 
+installClickSounds();
 const id = (name) => document.getElementById(name);
 const pad = (number) => String(number).padStart(2, '0');
 const code = (index) => `Z${pad(index + 1)}`;
@@ -64,7 +69,10 @@ const ocean = createOcean(id('ocean'), {
       ? codes.map((code) => specimenNames[code] ? `${code} · ${specimenNames[code]}` : code).join(' / ')
       : 'No specimen signals in this scan.';
   },
-  onFaction: (kind, faction, anchor) => atlas.external(kind, faction, anchor),
+  onFaction: (kind, faction, anchor) => {
+    if (kind === 'select') playClick('select', { M: -.45, C: 0, H: .45 }[faction]);
+    atlas.external(kind, faction, anchor);
+  },
   onFrame: (project) => envChip.link(project),
   onLook: (reading) => {
     const value = typeof reading === 'number' ? reading : reading?.heading ?? reading?.azimuth ?? reading?.yaw;
@@ -124,7 +132,7 @@ function refreshReadouts() {
     temperature: decimal(zone.temperature, 1), oxygen: decimal(zone.oxygen), fouling: decimal(zone.foulingLoad),
     pressure: decimal(zone.fishingPressure), service: decimal(metrics.serviceIndex, 1).replace(/\.0$/, ''),
     'service-target': `/ ${decimal(metrics.serviceDemand, 1).replace(/\.0$/, '')} ASKED`,
-    food: decimal(metrics.foodSupply, 2), 'food-target': `/ ${decimal(metrics.foodDemand, 2)} ASKED`,
+    food: decimal(metrics.foodSupply, 2), 'food-target': metrics.foodWaived ? 'PAUSED' : `/ ${decimal(metrics.foodDemand, 2)} ASKED`,
   };
   for (const [key, value] of Object.entries(values)) id(key).textContent = value;
   for (const [faction, trust] of Object.entries(state.trust)) {
@@ -138,10 +146,16 @@ function refreshReadouts() {
   id('compute-minus').disabled = noCompute || zone.computePower <= 0;
   id('compute-plus').disabled = noCompute || zone.computePower >= 100;
   for (const action of ['clean', 'replace', 'redirect']) id(action).disabled = frozen || state.ap < ACTION_COSTS[action];
-  id('redirect').disabled ||= !Object.values(zone.fleet).some(Boolean);
+
   const sent = state.suggestion?.submittedTurn === state.turn;
-  id('suggest').disabled = frozen || sent;
-  id('suggest-price').textContent = sent ? 'SENT' : '0 AP';
+  id('suggest').disabled = frozen || sent || isRestricted(state, zoneIndex);
+  const restriction = state.activeRestriction.find(r => r.global && r.expiresTurn >= state.turn);
+  const pauseTurns = restriction ? restriction.expiresTurn - state.turn + 1 : 0;
+  id('suggest').classList.toggle('is-fishing-paused', pauseTurns > 0);
+  id('suggest-price').textContent = pauseTurns ? `${pauseTurns} ${pauseTurns === 1 ? 'TURN' : 'TURNS'}` : sent ? 'SENT' : '0 AP';
+  id('suggest').querySelector('.tile-name').textContent = pauseTurns ? 'FISHING PAUSED' : 'Advise for H';
+  id('suggest').querySelector('.tile-sub').textContent = pauseTurns ? 'ALL SECTORS' : 'pause fishing everywhere';
+  id('suggest').querySelector('.glyph').textContent = pauseTurns ? 'Ⅱ' : '⌁';
   // after a collapse the Next Turn button becomes the hand-over: it boots the next KLVN iteration
   const nextName = `KLVN-${pad((player?.run ?? 0) + 1)}`;
   id('settle').disabled = false;
@@ -264,52 +278,92 @@ function undoAction() {
 }
 
 function editShell() {
-  const material = state.zones[zoneIndex].shellMaterial;
-  const options = Object.entries(SHELL_MATERIALS).map(([key, value]) =>
-    `<option value="${key}" ${key === material ? 'selected' : ''}>${value.name}${key === material ? ' · installed' : ''}</option>`).join('');
+  const zone = state.zones[zoneIndex];
+  let material = SELECTABLE_SHELLS.includes(zone.shellMaterial) ? zone.shellMaterial : SELECTABLE_SHELLS[0];
   openDialog(`Replace shell · ${code(zoneIndex)}`, `
-    <p>Exchange the local device shell at settlement. The new surface clears more attached growth than a cleaning pass.</p>
-    <label for="shell-material">Shell material</label><select id="shell-material">${options}</select>
-    <button class="primary" type="button" id="shell-confirm">Queue exchange · 45 AP</button>`);
+    <div class="shell-picker">
+    ${shellChoices(zone, state.pendingMaintenance)}
+    <div id="shell-details" aria-live="polite">${shellDetails(zone, state.pendingMaintenance, material)}</div>
+
+    <button class="primary" type="button" id="shell-confirm">Replace · 45 AP</button></div>`);
+  dialogBody.querySelectorAll('.shell-choice').forEach((button) => {
+    button.addEventListener('click', () => {
+      material = button.dataset.material;
+      dialogBody.querySelectorAll('.shell-choice').forEach((choice) => choice.setAttribute('aria-pressed', String(choice === button)));
+      id('shell-details').innerHTML = shellDetails(zone, state.pendingMaintenance, material);
+    });
+  });
   id('shell-confirm').addEventListener('click', () => {
-    if (takeAction('replace', { material: id('shell-material').value }, 'renew')) dialog.close();
+    if (takeAction('replace', { material }, 'renew')) dialog.close();
   });
 }
 
-const vesselNotes = {
-  trawler: 'Carries the most fishing pressure · steady nav signal',
-  cargo: 'Moves traffic and noise, not fishing · very stable signal',
-  small: 'Light fishing pressure · its signal wanders, harder to hold a lock',
-};
-
 function divertVessel() {
-  const fleet = state.zones[zoneIndex].fleet;
-  const picks = Object.entries(shipLabels).map(([key, name]) => `
-    <button type="button" class="vessel-pick" data-ship="${key}" ${fleet[key] > 0 ? '' : 'disabled'}>
-      <span class="vessel-name">${name}</span><span class="vessel-count">${fleet[key]} in sector</span>
-      <span class="vessel-note">${vesselNotes[key]}</span>
-    </button>`).join('');
-  openDialog(`Divert a vessel · ${code(zoneIndex)}`, `
-    <p>Pick a boat. Bend its route from <b>A</b> to <b>B</b>.<br>Success: ${ACTION_COSTS.redirect} AP. Caught: ${DIVERT_MISS_COST} AP.</p>
-    <div class="vessel-picks">${picks}</div>
-    <div class="divert-stage" id="divert-stage"></div>`);
-  let game = null;
-  dialog.addEventListener('close', () => game?.stop(), { once: true });
-  dialogBody.querySelectorAll('.vessel-pick').forEach((button) => button.addEventListener('click', () => {
-    const ship = button.dataset.ship;
-    const others = OCEAN_SECTORS.map((_, index) => index).filter((index) => index !== zoneIndex);
-    const destination = others[Math.floor(Math.random() * others.length)];
-    dialogBody.querySelector('.vessel-picks').hidden = true;
-    dialogBody.querySelector('p').hidden = true;
-    game = playDivert(id('divert-stage'), {
-      ship, theme: themeFor(zoneIndex), from: code(zoneIndex), to: code(destination),
-      reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      onDone(hit) {
-        takeAction('redirect', hit ? { ship, destination } : { ship, miss: true }, 'divert');
-        dialog.close();
-      },
+  const targetZone = zoneIndex;
+  const zone = state.zones[targetZone];
+  const ship = ['trawler','small','cargo'].find(k=>zone.fleet[k]>0);
+  const queued=(state.reroutes??[]).some(r=>r.from===targetZone && r.turn===state.turn+1);
+  openDialog('Influence', `<div class="signal-choices">
+    <button class="signal-choice" id="signal-spoof" ${!ship||queued?'disabled':''} aria-label="Spoof vessel">${signalArt('spoof')}<b>Spoof vessel</b><i aria-hidden="true">↗</i></button>
+    <button class="signal-choice" id="signal-lure" ${canLure(state,targetZone)?'':'disabled'} aria-label="Lure fish">${signalArt('lure')}<b>Lure fish</b><i aria-hidden="true">↙</i></button>
+    </div><div class="divert-stage" id="divert-stage"></div>`);
+  let game=null;
+  dialog.addEventListener('close',()=>game?.stop(),{once:true});
+  function showFailure(mode) {
+    game?.stop();
+    dialogBody.innerHTML = `<div class="signal-failure" role="status" aria-label="Signal failed">
+      <svg viewBox="0 0 180 160" aria-hidden="true">
+        <circle cx="90" cy="80" r="62" fill="#f6c2dc" opacity=".45"/>
+        <path d="M22 32V18h14M144 18h14v14M22 128v14h14M144 142h14v-14" fill="none" stroke="#14151c"/>
+        <g class="signal-failure-cross" stroke-linejoin="miter">
+          <path d="M57 36l33 33 33-33 14 14-33 33 33 33-14 14-33-33-33 33-14-14 33-33-33-33z" fill="#14151c" transform="translate(3 3)"/>
+          <path d="M57 36l33 33 33-33 14 14-33 33 33 33-14 14-33-33-33 33-14-14 33-33-33-33z" fill="#e0359a" stroke="#14151c" stroke-width="1.5"/>
+        </g>
+      </svg>
+    </div>`;
+    const failurePanel = dialogBody.querySelector('.signal-failure');
+    let stopFailure;
+    let soundFrame = requestAnimationFrame(() => {
+      soundFrame = requestAnimationFrame(() => {
+        if (dialog.open && failurePanel.isConnected) stopFailure = playFeedback(mode === 'lure' ? 'lureFailure' : 'spoofFailure');
+      });
     });
-  }));
+    dialog.addEventListener('close', () => { cancelAnimationFrame(soundFrame); stopFailure?.(); }, { once: true });
+    const timer=setTimeout(()=>dialog.close(),1400);
+    dialog.addEventListener('close',()=>clearTimeout(timer),{once:true});
+  }
+
+  id('signal-lure').addEventListener('click',()=>{
+    if(!canLure(state,targetZone)) return;
+    dialogBody.querySelector('.signal-choices').hidden=true;
+    game=playDivert(id('divert-stage'),{
+      ship:'small', mode:'lure', theme:themeFor(targetZone), from:'OPEN SEA', to:code(targetZone),
+      reduceMotion:window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      onDone(hit){
+        const ok = takeAction('lure',hit?{}:{miss:true},'uplink');
+        game?.stop();
+        if(hit) {
+          dialog.close();
+          if (ok) showInfluenceFeedback(id('viewport'), 'lure', code(targetZone));
+        } else showFailure('lure');
+      }
+    });
+  });
+  id('signal-spoof').addEventListener('click',()=>{
+    dialogBody.querySelector('.signal-choices').hidden=true;
+    game=playDivert(id('divert-stage'),{
+      ship, theme:themeFor(targetZone), from:code(targetZone), to:'OPEN SEA',
+      reduceMotion:window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      onDone(hit){
+        const ok=takeAction('redirect',hit?{ship}:{ship,miss:true},'divert');
+        if(hit&&ok){
+          game?.stop();
+          dialog.close();
+          showInfluenceFeedback(id('viewport'), 'spoof', code(targetZone));
+        }else if(!hit) showFailure('spoof'); else dialog.close();
+      }
+    });
+  });
 }
 
 // Advise for H: a dice roll. The die carries as many "H agrees" faces as the odds allow (out of six);
@@ -317,12 +371,13 @@ function divertVessel() {
 let advisoryRoll = null;
 const DIE_VIEW = [[0, 0], [0, -90], [0, -180], [0, 90], [-90, 0], [90, 0]];
 function confirmSuggestion() {
+  if (isRestricted(state, zoneIndex)) return;
   const probability = Math.min(90, Math.max(10, 35 + 8 * state.trust.H));
   const good = Math.min(5, Math.max(1, Math.round((probability / 100) * 6)));
   const face = (i) => i < good
     ? '<span class="die-face yes"><b>H</b><i>✓</i></span>'
     : '<span class="die-face no"><i>✕</i></span>';
-  openDialog(`Advise for H · ${code(zoneIndex)}`, `<div class="dice" id="dice">
+  openDialog('Advise for H · All sectors', `<div class="dice" id="dice">
     <div class="dice-rate"><strong>${probability}<small>%</small></strong></div>
     <div class="dice-stage"><div class="die is-idle" id="die">${Array.from({ length: 6 }, (_, i) => face(i)).join('')}</div><i class="dice-shadow"></i></div>
     <div class="dice-burst" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => `<i style="--a:${(i * 360 / 28 + (i % 3) * 7).toFixed(0)}deg;--d:${90 + (i * 37) % 80}px;--s:${4 + (i % 4) * 3}px"></i>`).join('')}<b></b><b></b><b></b></div>
@@ -331,15 +386,20 @@ function confirmSuggestion() {
   </div>`);
   const die = id('die');
   const box = id('dice');
+  const stamp = id('dice-stamp');
   const button = id('dice-roll');
+  let stopResult;
+  let dismissed = false;
+  dialog.addEventListener('close', () => { dismissed = true; stopResult?.(); }, { once: true });
   let rolled = false;
   const roll = () => {
     if (rolled) { dialog.close(); return; }
     rolled = true;
     button.disabled = true;
-    const reuse = advisoryRoll && advisoryRoll.turn === state.turn && advisoryRoll.zoneIndex === zoneIndex;
+    const reuse = advisoryRoll && advisoryRoll.turn === state.turn && true;
     const accepted = reuse ? advisoryRoll.accepted : Math.random() * 100 < probability;
-    advisoryRoll = { turn: state.turn, zoneIndex, accepted };
+    const duration = accepted ? (reuse ? advisoryRoll.duration : Math.random() < 0.5 ? 1 : 2) : 0;
+    advisoryRoll = { turn: state.turn, zoneIndex, accepted, duration };
     const pool = accepted ? [...Array(good).keys()] : [...Array(6 - good).keys()].map((i) => i + good);
     const [rx, ry] = DIE_VIEW[pool[Math.floor(Math.random() * pool.length)]];
     die.classList.remove('is-idle');
@@ -349,15 +409,16 @@ function confirmSuggestion() {
     setTimeout(() => {
       box.classList.remove('is-rolling');
       box.classList.add(accepted ? 'is-yes' : 'is-no');
-      id('dice-stamp').textContent = accepted ? 'H AGREES' : 'H DECLINES';
-      takeAction('suggest', { outcome: accepted }, 'uplink');
+      if (!dismissed && dialog.open && box.isConnected) stopResult = playFeedback(accepted ? 'diceSuccess' : 'diceFailure');
+      stamp.innerHTML = accepted ? `<span class="pause-award">FISHING PAUSED<b>${duration === 1 ? 'NEXT TURN' : 'NEXT 2 TURNS'}</b></span>` : 'H DECLINES';
+      takeAction('suggest', { outcome: accepted, duration }, 'uplink');
       button.textContent = 'OK';
       button.disabled = false;
-      button.focus();
+      if (!dismissed && dialog.open && box.isConnected) button.focus();
     }, 1750);
   };
   button.addEventListener('click', roll);
-  die.addEventListener('click', () => { if (!rolled) roll(); });
+  die.addEventListener('click', () => { if (!rolled) { playClick('roll'); roll(); } });
 }
 
 function fieldGuide() {
@@ -394,7 +455,7 @@ function reportEntry(report, latest) {
     ? `<p>Cooling queued for ${report.thermalWarnings.map(code).join(', ')}.</p>` : '';
   return `<details ${latest ? 'open' : ''}>
     <summary>Cycle ${pad(report.turn)} · H ${report.trust.H} / M ${report.trust.M} / C ${report.trust.C}</summary>
-    <p>Service ${decimal(metrics.serviceIndex, 1)} / ${decimal(metrics.serviceDemand, 1)} required · Food ${decimal(metrics.foodSupply, 2)} / ${decimal(metrics.foodDemand, 2)} required</p>
+    <p>Service ${decimal(metrics.serviceIndex, 1)} / ${decimal(metrics.serviceDemand, 1)} required · Food ${metrics.foodWaived ? 'PAUSED' : `${decimal(metrics.foodSupply, 2)} / ${decimal(metrics.foodDemand, 2)} required`}</p>
     <ul>${reasons}</ul>
     ${actions || cooling ? `<h3>Operations</h3><ul>${actions}${cooling}</ul>` : ''}
     ${thermalWarnings}
@@ -717,13 +778,7 @@ const DEMOS = {
     <g class="d-new"><rect class="d-shell new" x="30" y="26" width="60" height="42" rx="6"/><path class="d-shine" d="M38 32 H60 M38 36 H50"/></g>
     <path class="d-arrow" d="M98 20 v-10 m-4 4 l4 -4 l4 4"/>
   </svg>`,
-  redirect: `<svg viewBox="10 4 100 80">
-    <circle class="d-zone" cx="34" cy="52" r="22"/>
-    ${[[26, 46], [38, 58], [30, 62], [42, 44], [22, 56]].map(([x, y], i) => `<path class="d-fish" style="--i:${i}" d="M${x - 4} ${y} q4 -4 8 0 q-4 4 -8 0 M${x + 4} ${y} l3 -2 v4 z"/>`).join('')}
-    <path class="d-route" d="M34 52 C 52 20, 82 18, 100 34"/>
-    <path class="d-flag" d="M100 34 V18 l8 3 l-8 3"/>
-    <g class="d-boat"><path d="M-9 0 H9 L6 5 H-6 Z"/><path d="M0 0 V-9 L6 -2"/></g>
-  </svg>`,
+  redirect: `<svg viewBox="0 0 120 80"><path d="M55 65V35M45 65H65" stroke="currentColor" fill="none"/><circle cx="55" cy="30" r="5" fill="currentColor"/><path d="M42 20Q30 30 42 40M68 20Q80 30 68 40M34 12Q14 30 34 48M76 12Q96 30 76 48" stroke="currentColor" fill="none"/><path d="M85 61q8 -8 16 0q-8 8 -16 0l-5 -4v8z" fill="currentColor"/></svg>`,
   suggest: `<svg viewBox="10 4 100 80">
     <rect class="d-tx" x="12" y="36" width="16" height="22"/><path class="d-tx-pin" d="M20 36 V26 M16 26 H24"/>
     ${[0, 1, 2].map((i) => `<path class="d-wave" style="--i:${i}" d="M34 ${36 - i * 2} q${8 + i * 6} ${11 + i * 2} 0 ${22 + i * 4}"/>`).join('')}
@@ -761,7 +816,6 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-id('source-link').hidden = !location.hostname.endsWith('.chatgpt.site');
 refreshScene();
 refreshReadouts();
 setOperator('idle');

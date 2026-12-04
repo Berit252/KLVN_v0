@@ -1,3 +1,4 @@
+import { equipmentEfficiency as eta } from './equipment.js';
 // Compact "ripple" forecasts for interventions: T / T + 1 / T + 2.
 // Each step is a list of effects, shown game-style: "<Stat> ▲" (small) or "<Stat> ▲▲" (large).
 import { getMetrics } from './engine.js';
@@ -6,7 +7,7 @@ const PRESSURE = { trawler: 4, small: 1, cargo: 0 };
 const SHIP = { trawler: 'trawler', small: 'fishing boat', cargo: 'service ship' };
 const code = (i) => `Z${String(i + 1).padStart(2, '0')}`;
 const sign = (v, d = 1) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(d)}`;
-const eta = (fouling) => Math.min(1, Math.max(0.6, 1 - 0.01 * Math.max(0, fouling - 25)));
+
 
 // Change of one variable. `big` = |delta| at or above which it counts as a large change (two arrows).
 // `goodWhen` = +1 if rising is good for the player, -1 if falling is good, 0 if neither.
@@ -67,35 +68,17 @@ export function describeAction(type, before, after, zoneIndex, options = {}) {
     };
   }
 
-  if (type === 'redirect') {
-    const ship = options.ship;
-    if (options.miss) {
-      return { zone: z, kind: type, title: `${SHIP[ship]} crew caught spoof`, now: [ap(cost)], t1: [note('No change')], t2: [note("Retune and retry")] };
-    }
-    if (options.reverse) {
-      return { zone: z, kind: type, title: `Turn back ${SHIP[ship]}`, now: [note('Stays in sector'), ap(cost)], t1: [note('No change')], t2: [note('Routes reset')] };
-    }
-    const dest = after.zones.findIndex((zone, i) => zone.fleet[ship] > before.zones[i].fleet[ship]);
-    const p = PRESSURE[ship];
-    const d = code(dest);
-    return {
-      zone: z, kind: type, title: `Divert ${SHIP[ship]} → ${d}`,
-      now: p
-        ? [fx(`${z} Net shadow`, -p, { big: 3, goodWhen: -1, digits: 0 }), fx(`${d} Net shadow`, p, { big: 3, goodWhen: -1, digits: 0 })]
-        : [fx(`${z} Traffic`, -1, { big: 3, goodWhen: -1, digits: 0 }), fx(`${d} Traffic`, 1, { big: 3, goodWhen: -1, digits: 0 })],
-      t1: p ? [{ stat: `${d} Catch`, dir: 1, big: p >= 3, tone: 'neutral' }] : [fx(`${d} Noise`, 0.1, { big: 0.3, goodWhen: -1 })],
-      t2: [note('Fleet returns to routine')],
-    };
-  }
+  if(type==='lure') return {zone:z,kind:type,title:options.miss?'No response':'Lure fish',now:[ap(cost)],t1:[note(options.miss?'—':'Fish arrive')],t2:[]};
+  if(type==='redirect') return {zone:z,kind:type,title:options.miss?'Spoof detected':'Vessel fooled',now:[ap(cost)],t1:[note(options.miss?'—':'Vessel leaves')],t2:[note(options.miss?'—':'Vessel returns')]};
 
   const probability = after.suggestion?.probability ?? 0;
   const outcome = after.suggestion?.outcome;
   return {
-    zone: z, kind: 'suggest', title: 'Advise for H',
+    zone: 'ALL', kind: 'suggest', title: 'Global restriction',
     now: [note(outcome === false ? 'H declined' : outcome ? 'H accepted' : 'Advisory sent', outcome === false), ap(cost)],
     t1: outcome === false
       ? [note('No change')]
-      : [{ ...fx(`${z} Net shadow`, -12, { big: 3, goodWhen: -1, digits: 0 }), ...(outcome ? {} : { chance: `${probability}%` }) }],
-    t2: [note('Limit expires')],
+      : [{ ...fx('Fishing pressure', -before.zones.reduce((sum, zone) => sum + zone.fishingPressure, 0), { big: 3, goodWhen: -1, digits: 0 }), ...(outcome ? {} : { chance: `${probability}%` }) }],
+    t2: [note('All sectors protected')],
   };
 }

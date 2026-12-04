@@ -19,8 +19,6 @@ function rng(seed) {
   };
 }
 
-export const newSeed = () => Math.floor(Math.random() * 2 ** 31) + 1;
-
 // A 14×14 mirrored pixel "specimen" over a dithered two-tone ground, with scanlines and a frame
 // tick — an ID photo of something that lives in the sea.
 export function portrait(seed, size = 168) {

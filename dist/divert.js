@@ -1,5 +1,5 @@
 // "Spoof" mini-game for Divert vessel. The AI fakes the vessel's navigation signal to bend its route
-// from waypoint A (its own course) to waypoint B (another sector). No reflexes needed: the player tunes
+// from waypoint A (its own course) to waypoint B (open water). No reflexes needed: the player tunes
 // frequency + phase until the spoof wave matches the vessel's signal, then transmits. A crew can still
 // notice the spoof — a small chance that shrinks as the lock improves.
 const TAU = Math.PI * 2;
@@ -126,7 +126,8 @@ function label(ctx, text, x, y, fill, color = PAPER) {
   ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.fillText(text, x, y + 2); ctx.textAlign = 'left';
 }
 
-export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone }) {
+export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone, mode = 'spoof' }) {
+  const isLure = mode === 'lure';
   const spec = VESSELS[ship];
   host.innerHTML = `
     <canvas class="divert-scope" aria-hidden="true"></canvas>
@@ -134,7 +135,7 @@ export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone }
       <label class="spoof-dial"><span>Frequency</span><input type="range" id="spoof-freq" min="1.5" max="6.5" step="0.01" value="${(spec.base > 4 ? 2.2 : 5.6).toFixed(2)}"></label>
       <label class="spoof-dial"><span>Phase</span><input type="range" id="spoof-phase" min="0" max="${TAU.toFixed(3)}" step="0.01" value="3.6"></label>
       <div class="spoof-status" aria-live="polite"><span>Lock <b id="spoof-lock">0%</b></span><span>Success <b id="spoof-odds">–</b></span></div>
-      <button type="button" class="primary" id="spoof-send" disabled>Transmit spoof</button>
+      <button type="button" class="primary" id="spoof-send" disabled>Transmit</button>
     </div>`;
   const canvas = host.querySelector('canvas');
   const freq = host.querySelector('#spoof-freq');
@@ -155,6 +156,8 @@ export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone }
   let clock = 0;
   let last = performance.now();
   let frame = 0;
+  let completionTimer = null;
+  let stopped = false;
   let lock = 0;
   let stage = 'tune'; // tune → transmit → (success | caught)
   let stageAt = 0;
@@ -207,20 +210,29 @@ export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone }
     ctx.fillStyle = PAPER;
     ctx.beginPath(); ctx.arc(...A, 7, 0, TAU); ctx.fill(); ctx.stroke();
     ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(...A, 2.4, 0, TAU); ctx.fill();
-    label(ctx, `A · ${from} ROUTE`, A[0] - 10, A[1] - 16, INK);
+    label(ctx, `${from}`, A[0] - 10, A[1] - 16, INK);
     ctx.strokeStyle = MAGENTA; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(...B, 7, 0, TAU); ctx.moveTo(B[0] - 11, B[1]); ctx.lineTo(B[0] + 11, B[1]); ctx.moveTo(B[0], B[1] - 11); ctx.lineTo(B[0], B[1] + 11); ctx.stroke();
-    label(ctx, `B · ${to}`, B[0] - 6, B[1] + 24, MAGENTA);
+    label(ctx, `↗ ${to}`, B[0] - 6, B[1] + 24, MAGENTA);
     // vessel + wake
     ctx.save();
     ctx.translate(...pos);
     ctx.rotate(heading + Math.sin(clock * 2) * 0.04);
     ctx.strokeStyle = 'rgba(20,21,28,.4)'; ctx.lineWidth = 1;
     for (let k = 1; k <= 3; k++) { ctx.beginPath(); ctx.moveTo(-14 - k * 8, -3 - k * 2); ctx.lineTo(-20 - k * 8, 0); ctx.lineTo(-14 - k * 8, 3 + k * 2); ctx.stroke(); }
-    drawVessel(ctx, ship, theme);
+    if (isLure) {
+      for (const [x,y,size,tint] of [[0,0,1,COBALT],[-20,-13,.7,MAGENTA],[-28,13,.6,COBALT]]) {
+        ctx.save();ctx.translate(x,y);ctx.scale(size,size);
+        ctx.translate(0,Math.sin(clock*3+x)*1.5);
+        ctx.fillStyle=tint;ctx.strokeStyle=INK;ctx.lineWidth=1;
+        ctx.beginPath();ctx.moveTo(13,0);ctx.quadraticCurveTo(0,-11,-12,0);ctx.quadraticCurveTo(0,11,13,0);ctx.fill();ctx.stroke();
+        ctx.beginPath();ctx.moveTo(-10,0);ctx.lineTo(-20,-7);ctx.lineTo(-20,7);ctx.closePath();ctx.fill();ctx.stroke();
+        ctx.fillStyle=PAPER;ctx.beginPath();ctx.arc(7,-1,1.4,0,TAU);ctx.fill();ctx.restore();
+      }
+    } else drawVessel(ctx, ship, theme);
     ctx.restore();
-    if (stage === 'caught' && clock - stageAt > 0.9) label(ctx, 'CREW SWITCHED TO MANUAL HELM', W / 2, 20, INK);
-    if (stage === 'success' && clock - stageAt > 0.9) label(ctx, `COURSE SET · ${to}`, W / 2, 20, MAGENTA);
+    if (stage === 'caught' && clock - stageAt > 0.9) label(ctx, isLure ? 'NO RESPONSE' : 'CREW SWITCHED TO MANUAL HELM', W / 2, 20, INK);
+    if (stage === 'success' && clock - stageAt > 0.9) label(ctx, `↗ ${to}`, W / 2, 20, MAGENTA);
     // signal panel (printed in the background); live parts only
     const mid = CHART_H + (H - CHART_H) / 2 + 6;
     const noise = stage === 'caught' && clock - stageAt > 0.6 && clock - stageAt < 1.4 ? 1 : (1 - lock) * 0.35;
@@ -235,10 +247,10 @@ export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone }
     wave(sf, sp, MAGENTA, lock > 0.85 ? 3.4 : 2.2, mid, 26);
     ctx.font = '600 10px "Futura Local Light", Jost, sans-serif';
     ctx.fillStyle = INK;
-    ctx.fillText(`${from} NAV SIGNAL`, 10, CHART_H + 15);
+    ctx.fillText(isLure ? 'SCHOOL RESPONSE' : `${from} NAV SIGNAL`, 10, CHART_H + 15);
     ctx.fillStyle = MAGENTA;
     ctx.textAlign = 'right';
-    ctx.fillText('KLVN SPOOF', W - 10, CHART_H + 15);
+    ctx.fillText(isLure ? 'KLVN BEACON' : 'KLVN SPOOF', W - 10, CHART_H + 15);
     ctx.textAlign = 'left';
     // lock meter along the panel edge
     // lock meter: printed pixel blocks
@@ -252,6 +264,7 @@ export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone }
   }
 
   function tick(now) {
+    if (stopped) return;
     frame = requestAnimationFrame(tick);
     const dt = Math.min(0.25, (now - last) / 1000) * (reduceMotion ? 0.6 : 1);
     last = now;
@@ -270,7 +283,7 @@ export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone }
       pos = [pos[0] + Math.cos(heading) * v, pos[1] + Math.sin(heading) * v];
       if (t > 2.6 && !finished) {
         finished = true;
-        setTimeout(() => onDone(success), 200);
+        completionTimer = setTimeout(() => { if (!stopped) onDone(success); }, 200);
       }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -295,5 +308,5 @@ export function playDivert(host, { ship, theme, from, to, reduceMotion, onDone }
   measure();
   frame = requestAnimationFrame(tick);
   freq.focus();
-  return { stop: () => cancelAnimationFrame(frame) };
+  return { stop: () => { stopped = true; cancelAnimationFrame(frame); clearTimeout(completionTimer); } };
 }
