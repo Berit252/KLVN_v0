@@ -3,9 +3,9 @@ let backgroundMusic;
 
 export function installBackgroundMusic() {
   if (backgroundMusic) return;
-  backgroundMusic = new Audio(new URL('./assets/bgm.wav', import.meta.url).href);
+  backgroundMusic = new Audio(new URL('./assets/bgm.wav?v=2', import.meta.url).href);
   backgroundMusic.loop = true;
-  backgroundMusic.volume = .21;
+  backgroundMusic.volume = .2;
   backgroundMusic.preload = 'metadata';
 
   // Start on user interaction to respect browser autoplay restrictions.
@@ -68,7 +68,7 @@ function playTones(notes, pan = 0, pitch = 1, volume = .7, waveform = 'square') 
     if (!context) {
       context = new Audio();
       master = context.createGain();
-      master.gain.value = .077;
+      master.gain.value = .28;
       master.connect(context.destination);
     }
     if (context.state === 'suspended') context.resume().catch(() => {});
