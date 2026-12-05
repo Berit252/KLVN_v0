@@ -487,6 +487,8 @@ export function createAtlas({ host, rowsRoot, getState, getZone, getReports, sec
     const { state, zone, metrics } = context();
     for (const [f, node] of Object.entries(nexus.nodes)) {
       const trust = state.trust[f];
+      if (node.g.dataset.trust === String(trust)) continue;
+      node.g.dataset.trust = String(trust);
       const r = 38 + trust * 1.6;
       node.body.setAttribute('r', r);
       node.hatchFill.setAttribute('r', r);

@@ -1,4 +1,31 @@
-// Synthesized 8-bit clicks, speech and outcome cues; no external audio assets.
+// Quiet looping background music alongside synthesized interaction sounds.
+let backgroundMusic;
+
+export function installBackgroundMusic() {
+  if (backgroundMusic) return;
+  backgroundMusic = new Audio(new URL('./assets/bgm.wav', import.meta.url).href);
+  backgroundMusic.loop = true;
+  backgroundMusic.volume = .21;
+  backgroundMusic.preload = 'metadata';
+
+  // Start on user interaction to respect browser autoplay restrictions.
+  const start = () => {
+    if (document.hidden || !backgroundMusic.paused) return;
+    backgroundMusic.play().catch(() => {});
+  };
+  document.addEventListener('click', start, true);
+  document.addEventListener('keydown', start, true);
+  let resumeWhenVisible = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      resumeWhenVisible = !backgroundMusic.paused;
+      backgroundMusic.pause();
+    } else if (resumeWhenVisible) {
+      start();
+    }
+  });
+}
+
 const tones = {
   tap: [[660, .045]], select: [[784, .035], [1047, .055]],
   open: [[392, .04], [587, .04], [784, .06]], close: [[587, .04], [294, .055]],
@@ -41,7 +68,7 @@ function playTones(notes, pan = 0, pitch = 1, volume = .7, waveform = 'square') 
     if (!context) {
       context = new Audio();
       master = context.createGain();
-      master.gain.value = .055;
+      master.gain.value = .077;
       master.connect(context.destination);
     }
     if (context.state === 'suspended') context.resume().catch(() => {});

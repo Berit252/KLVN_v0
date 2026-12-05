@@ -1,4 +1,6 @@
-import { installClickSounds, playClick, playFeedback } from './sound.js';
+import { installBackgroundMusic, installClickSounds, playClick, playFeedback } from './sound.js';
+import { afterFeedbackPaint } from './render-queue.js';
+import { prepareTurnAnimation } from './turn-animation.js';
 import { signalArt } from './signal-art.js';
 import { showInfluenceFeedback } from './influence-feedback.js';
 import { createGame, getMetrics, applyAction, endTurn, ACTION_COSTS, TURN_DAYS, DIVERT_MISS_COST, isRestricted, SELECTABLE_SHELLS, canLure } from './engine.js';
@@ -20,6 +22,7 @@ import { playDivert } from './divert.js';
 import { themeFor } from './sectors.js';
 
 installClickSounds();
+installBackgroundMusic();
 const id = (name) => document.getElementById(name);
 const pad = (number) => String(number).padStart(2, '0');
 const code = (index) => `Z${pad(index + 1)}`;
@@ -108,7 +111,10 @@ function notice(message, severity = 'normal') {
   id('notice').textContent = message;
   id('notice').dataset.severity = severity;
 }
+let pendingViewReset = false;
+let pendingTurnFeedback = false;
 function refreshScene(resetView = false) {
+  pendingViewReset ||= resetView;
   const sector = OCEAN_SECTORS[zoneIndex];
   const target = code(zoneIndex);
   id('scene-code').textContent = target;
@@ -116,9 +122,30 @@ function refreshScene(resetView = false) {
   id('map-target').textContent = target;
   id('nav-zone').textContent = `Sector ${pad(zoneIndex + 1)} / 10`;
   mapButtons.forEach((button, index) => button.setAttribute('aria-pressed', String(index === zoneIndex)));
-  ocean.update({
+  afterFeedbackPaint('scene', () => {
+    const resetView = pendingViewReset;
+    pendingViewReset = false;
+    ocean.update({
     zoneIndex, baseIndex, zone: state.zones[zoneIndex], zones: state.zones, turn: state.turn, resetView,
     metrics: getMetrics(state), trust: { ...state.trust }, fish: { ...state.fish },
+    });
+    if (pendingTurnFeedback) {
+      pendingTurnFeedback = false;
+      afterFeedbackPaint('turn-feedback', () => {
+        // All queued scene/readout work has completed before effects begin.
+        try {
+          let effects;
+          ocean.signal('settle', zoneIndex, (elapsed, done) => {
+            if (!effects && !done) effects = [envChip.settle(),
+              prepareTurnAnimation([id('turn-flash')], 'active'),
+              prepareTurnAnimation([id('cycle')], 'bump')];
+            for (const effect of effects ?? []) {
+              if (done) effect.finish(); else effect.seek(elapsed);
+            }
+          });
+        } finally { unlockSettle(); }
+      });
+    }
   });
 }
 
@@ -134,9 +161,13 @@ function refreshReadouts() {
     'service-target': `/ ${decimal(metrics.serviceDemand, 1).replace(/\.0$/, '')} ASKED`,
     food: decimal(metrics.foodSupply, 2), 'food-target': metrics.foodWaived ? 'PAUSED' : `/ ${decimal(metrics.foodDemand, 2)} ASKED`,
   };
-  for (const [key, value] of Object.entries(values)) id(key).textContent = value;
+  for (const [key, value] of Object.entries(values)) {
+    const element = id(key);
+    if (element.textContent !== String(value)) element.textContent = value;
+  }
   for (const [faction, trust] of Object.entries(state.trust)) {
     const row = id(`trust-${faction}`).closest('.trust-row');
+    if (row.dataset.trust === String(trust)) continue;
     row.setAttribute('aria-label', `${factions[faction]}, trust ${trust} out of 10`);
     paintTrust(row, trust);
     id(`trust-${faction}`).textContent = trust;
@@ -165,13 +196,21 @@ function refreshReadouts() {
   id('settle').title = frozen ? `Start ${nextName}` : 'Next turn';
   paintCompute(zone.computePower);
   id('action-target').textContent = `${code(zoneIndex)} · ${OCEAN_SECTORS[zoneIndex]}`;
-  document.querySelector('.connection').innerHTML = frozen ? '<i></i> UPLINK LOST' : '<i></i> UPLINK ACTIVE';
+  const connection = document.querySelector('.connection');
+  if (connection.dataset.frozen !== String(frozen)) {
+    connection.innerHTML = frozen ? '<i></i> UPLINK LOST' : '<i></i> UPLINK ACTIVE';
+    connection.dataset.frozen = String(frozen);
+  }
   document.querySelector('.connection').classList.toggle('lost', frozen);
-  telemetry.update(zone, metrics);
-  envChip.update(zone, metrics, zoneIndex);
+  afterFeedbackPaint('readout-art', () => {
+    const currentZone = state.zones[zoneIndex];
+    const currentMetrics = getMetrics(state);
+    telemetry.update(currentZone, currentMetrics);
+    envChip.update(currentZone, currentMetrics, zoneIndex);
+    atlas.refresh();
+  });
   refreshBudget();
   refreshSeason();
-  atlas.refresh();
 }
 
 function refreshBudget() {
@@ -192,7 +231,7 @@ function refreshBudget() {
   undo.disabled = !undoStack.length || state.gameOver;
   id('undo-count').textContent = undoStack.length;
   undo.title = undoStack.length ? `Undo: ${undoStack.at(-1).message} (Ctrl+Z)` : 'Nothing to undo this cycle';
-  renderForecast();
+  afterFeedbackPaint('forecast', renderForecast);
 }
 
 function renderForecast() {
@@ -428,7 +467,7 @@ function fieldGuide() {
     <p>Drag to turn the plate in its plane and scroll or pinch to zoom. Press <kbd>A</kbd> / <kbd>D</kbd> for the neighboring sector. The three large basins are the factions — M mobile life, C ecological community, H human systems; hover one to read its index, click to pin it. Press <kbd>M</kbd> to toggle the sector map. With the observation field focused, press <kbd>Tab</kbd> for notes. The toolbar offers the same controls.</p>
     <p>Heat, oxygen, and attached organisms shape the pigment channels. Follow the traces for mobile life, vessel traffic, and equipment activity.</p>
     <h3>Intervene</h3>
-    <p>Each cycle begins with <strong>100 AP</strong>. Adjust each sector's compute independently in steps of ten. Higher setpoints can meet service demand and add heat. Clean or replace the shell to clear device fouling. Divert one vessel at a time, or send a free fishing advisory for the next cycle. Nothing is final until you settle: use <strong>Undo</strong> (or <kbd>Ctrl</kbd> + <kbd>Z</kbd>) to take back interventions one at a time and recover their AP.</p>
+    <p>Each cycle begins with <strong>100 AP</strong>. Adjust each sector's Offering (compute power) independently in steps of ten. Higher setpoints can meet service demand and add heat. Clean or replace the shell to clear device fouling. Divert one vessel at a time, or send a free fishing advisory for the next cycle. Nothing is final until you settle: use <strong>Undo</strong> (or <kbd>Ctrl</kbd> + <kbd>Z</kbd>) to take back interventions one at a time and recover their AP.</p>
     <h3>Next turn</h3>
     <p>Every turn advances the sea by one cycle. Fish feed and migrate, water conditions change, and each faction independently evaluates the cycle. Track service and food against their demands, and open the settlement log for fleet, ecological and trust results.</p>`);
 }
@@ -610,39 +649,35 @@ function showGameOver() {
   id('fresh-start').addEventListener('click', resetGame);
 }
 
-// One push per transition: clicks that arrive while a turn is settling (including ones queued up during
-// the heavy settlement work) are ignored until the plate sweep has played.
-const SETTLE_LOCK_MS = 1500;
+// Guard the state/render transaction, independently of decorative animation.
 let settleLocked = false;
+let settleReadyAt = 0;
 function lockSettle() {
   settleLocked = true;
   id('settle').classList.add('is-busy');
   id('settle').setAttribute('aria-busy', 'true');
-  setTimeout(() => {
-    settleLocked = false;
-    id('settle').classList.remove('is-busy');
-    id('settle').removeAttribute('aria-busy');
-  }, SETTLE_LOCK_MS);
+}
+function unlockSettle() {
+  settleReadyAt = performance.now();
+  settleLocked = false;
+  id('settle').classList.remove('is-busy');
+  id('settle').removeAttribute('aria-busy');
 }
 
-function settleCycle() {
-  if (settleLocked) return;
+function settleCycle(event) {
+  // Discard input generated while busy even if the browser dispatches it later.
+  if (settleLocked || (event && event.timeStamp < settleReadyAt)) return;
   lockSettle();
-  if (state.gameOver) { resetGame(); return; }
-  const report = endTurn(state);
-  if (!report) return;
+  if (state.gameOver) { try { resetGame(); } finally { unlockSettle(); } return; }
+  let report;
+  try { report = endTurn(state); }
+  catch (error) { unlockSettle(); throw error; }
+  if (!report) { unlockSettle(); return; }
   undoStack = [];
   reports = [report, ...reports].slice(0, 52);
-  id('turn-flash').classList.remove('active');
-  void id('turn-flash').offsetWidth;
-  id('turn-flash').classList.add('active');
+  pendingTurnFeedback = true;
   refreshReadouts();
   refreshScene();
-  ocean.signal('settle', zoneIndex);
-  envChip.settle();
-  id('cycle').classList.remove('bump');
-  void id('cycle').offsetWidth;
-  id('cycle').classList.add('bump');
   if (state.gameOver) {
     setOperator('offline');
     notice(`Cycle ${pad(report.turn)} closed. The simulation has ended.`, 'error');
@@ -695,6 +730,9 @@ createApFilm(document.querySelector('#ap-tank .ap-film'));
 const HEAT = ['#3b5bff', '#5a6dff', '#7d80ff', '#9f8cf5', '#c08fe6', '#dc8ad5', '#ef7fc6', '#fb6fba', '#ff5cb8', '#ff3aa3'];
 id('compute-ring').innerHTML = HEAT.map((_, i) => { const a = -135 + i * 27; return `<path d="${arcPath(43, a + 2.5, a + 24.5)}"/>`; }).join('');
 function paintCompute(power) {
+  const ring = id('compute-ring');
+  if (ring.dataset.power === String(power)) return;
+  ring.dataset.power = String(power);
   [...id('compute-ring').children].forEach((seg, i) => { seg.style.stroke = i < Math.round(power / 10) ? HEAT[i] : ''; });
 }
 // Trust gauges: each faction is a basin like the ones on the plate. Ten rim segments = trust out of

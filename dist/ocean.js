@@ -457,7 +457,9 @@ function paintVeil(text) {
 }
 
 function makeTextures(zoneIndex, zone, turn) {
-  return makeBasinTextures(zoneIndex, zone, seasonOf(turn));
+  // Compute is drawn live by the circuit/instruments. Decorative basin ink
+  // responds to the resulting environment, not every +/- button press.
+  return makeBasinTextures(zoneIndex, { ...zone, computePower: 60 }, seasonOf(turn));
 }
 
 const FACTION_STYLE = {
@@ -918,7 +920,7 @@ function allocateDisplayFleet(zones) {
 
 function keyForZone(index, zone, turn) {
   return [
-    index, seasonOf(turn), Math.round((zone?.temperature ?? 18) * 5), Math.round(zone?.computePower ?? 60),
+    index, seasonOf(turn), Math.round((zone?.temperature ?? 18) * 5),
     Math.round(zone?.biofilm ?? 25), Math.round(zone?.jellyAdults ?? 25), Math.round(zone?.oxygen ?? 75),
     Math.round(zone?.sponges ?? 15), Math.round(zone?.fish?.forageFish ?? 7), zone?.fleet?.trawler ?? 1, zone?.fleet?.small ?? 1,
   ].join('/');
@@ -1032,17 +1034,24 @@ export function createOcean(container, { onLook, onSpecies, onFaction, onFrame }
     const baseIndex = clamp(Math.trunc(input.baseIndex ?? state.baseIndex), 0, 2);
     const move = input.resetView || !textures || zoneIndex !== state.zoneIndex || baseIndex !== state.baseIndex;
     Object.assign(state, input, { zoneIndex, baseIndex });
-    if (input.resetView) pulse = null;
+    if (input.resetView) {
+      pulse = null;
+      turnFx?.onProgress?.(TURN_MS, true);
+      turnFx = null;
+    }
     if (move) {
       Object.assign(view, homeView[baseIndex]);
       reportLook();
     }
     const key = keyForZone(zoneIndex, state.zone, state.turn);
     if (!memory.has(key)) {
-      if (memory.size > 3) memory.delete(memory.keys().next().value);
+      if (memory.size >= 10) memory.delete(memory.keys().next().value);
       memory.set(key, makeTextures(zoneIndex, state.zone, state.turn));
     }
     textures = memory.get(key);
+    // Keep the ten most recently used sector/environment textures.
+    memory.delete(key);
+    memory.set(key, textures);
     shownFleet = allocateDisplayFleet(state.zones);
     const codes = specimenCodes(baseIndex, state.zone, shownFleet[zoneIndex]);
     const listKey = codes.join('/');
@@ -1053,9 +1062,11 @@ export function createOcean(container, { onLook, onSpecies, onFaction, onFrame }
     dirty = true;
   }
 
-  function signal(type, zoneIndex = state.zoneIndex) {
+  function signal(type, zoneIndex = state.zoneIndex, onProgress) {
     if (type === 'settle') {
-      turnFx = { created: performance.now() };
+      // Start the clock on the first drawable frame, never during texture work.
+      turnFx?.onProgress?.(TURN_MS, true);
+      turnFx = { created: null, elapsed: 0, previous: null, onProgress };
       dirty = true;
       return;
     }
@@ -1069,10 +1080,19 @@ export function createOcean(container, { onLook, onSpecies, onFaction, onFrame }
     frame = requestAnimationFrame(paint);
     if (!width || !height || document.hidden || paused) return;
     if (!textures) update(state);
+    if (turnFx) {
+      // A slow rendering frame must not skip the opening of the sweep.
+      turnFx.elapsed += turnFx.previous === null ? 0 : Math.min(40, Math.max(0, now - turnFx.previous));
+      turnFx.previous = now;
+      turnFx.created = now - turnFx.elapsed;
+    }
     const hadPulse = !!pulse;
     if (pulse && now - pulse.created >= 1450) pulse = null;
-    if (turnFx && now - turnFx.created >= TURN_MS) turnFx = null;
-    if (!dirty && (now - lastFrame < 38 || (preference.matches && !hadPulse))) return;
+    if (turnFx && turnFx.elapsed >= TURN_MS) {
+      turnFx.onProgress?.(TURN_MS, true);
+      turnFx = null;
+    }
+    if (!dirty && (now - lastFrame < 38 || (preference.matches && !hadPulse && !turnFx))) return;
     lastFrame = now;
     const seconds = preference.matches ? 0 : Math.max(0, now - start) / 1000;
     ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
@@ -1155,6 +1175,7 @@ export function createOcean(container, { onLook, onSpecies, onFaction, onFrame }
       circle(ctx, x, y, r, 'rgba(48, 100, 178, .14)', 'rgba(48, 90, 160, .18)', .7);
     }
     dirty = false;
+    turnFx?.onProgress?.(turnFx.elapsed, false);
   }
 
   function zoomTo(next) {

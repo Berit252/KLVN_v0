@@ -70,7 +70,11 @@ export function createTelemetry(root) {
         const ratio = clamp((v - gauge.min) / (max - gauge.min));
         pill.style.setProperty('--fill', `${(ratio * 100).toFixed(2)}%`);
         metric.dataset.level = gauge.state(v, metrics);
-        ticks.innerHTML = gauge.ticks(metrics).map((t) => `<b style="--at:${(clamp((t - gauge.min) / (max - gauge.min)) * 100).toFixed(2)}%"></b>`).join('');
+        const marks = gauge.ticks(metrics).map((t) => `<b style="--at:${(clamp((t - gauge.min) / (max - gauge.min)) * 100).toFixed(2)}%"></b>`).join('');
+        if (ticks.dataset.marks !== marks) {
+          ticks.innerHTML = marks;
+          ticks.dataset.marks = marks;
+        }
       }
     },
   };

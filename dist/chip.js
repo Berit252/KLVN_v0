@@ -4,6 +4,7 @@
 //   power ring (service) · fouled porthole (fouling) · sonar sweep (fishing)
 // Thresholds are shared with the Telemetry strip.
 import { GAUGES } from './telemetry.js';
+import { prepareTurnAnimation } from './turn-animation.js';
 import { themeFor } from './sectors.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -293,13 +294,7 @@ export function createChip(host) {
   return {
     // Next turn: the chip reboots in step with the plate sweep: dials flicker, LEDs chase, the cable races.
     settle() {
-      for (const el of [host, wire]) {
-        el.classList.remove('settling');
-        void el.getBoundingClientRect();
-        el.classList.add('settling');
-      }
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => { host.classList.remove('settling'); wire.classList.remove('settling'); }, 1800);
+      return prepareTurnAnimation([host, wire], 'settling');
     },
     // project(bx, by) maps an observation-plate point to viewport pixels (it follows the plate's float).
     link(project) {
@@ -341,11 +336,13 @@ export function createChip(host) {
     },
     update(zone, metrics, zoneIndex) {
       const theme = themeFor(zoneIndex);
+      if (zoneIndex !== lastZone) {
       host.style.setProperty('--chip-accent', theme.accentA);
       host.style.setProperty('--chip-accent-2', theme.accentB);
       host.style.setProperty('--chip-mottle', mottle(theme.accentA));
       wire.style.setProperty('--chip-accent', theme.accentA);
       wire.style.setProperty('--chip-accent-2', theme.accentB);
+      }
       if (zoneIndex !== lastZone) {
         part.innerHTML = `${pixelSvg('ENV')}<i></i>${pixelSvg(`Z${String(zoneIndex + 1).padStart(2, '0')}`)}`;
         code.innerHTML = barcode(zoneIndex);

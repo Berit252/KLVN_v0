@@ -44,7 +44,7 @@ export function describeAction(type, before, after, zoneIndex, options = {}) {
     const hot = projectTemp(b, a.computePower, base, 2) >= 22.5 && (b.foulingLoad > 25 || b.jellyAdults >= 25);
     const noise = 0.01 * (a.computePower - b.computePower);
     return {
-      zone: z, kind: 'compute', title: `Compute ${b.computePower} → ${a.computePower}`,
+      zone: z, kind: 'compute', title: `Offering ${b.computePower} → ${a.computePower}`,
       now: [fx('H Offering', svc, { big: 2, goodWhen: 1 }), ap(cost)],
       t1: [fx('Water temp', t1, { big: 0.3, goodWhen: -1, digits: 2, unit: '°' })],
       t2: [fx('Water temp', t2, { big: 0.3, goodWhen: -1, digits: 2, unit: '°' }),
